@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Private page</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101318;color:#e6e9ee;font:16px/1.5 system-ui,sans-serif}
+main{width:min(360px,88vw)}h1{font-size:22px;margin:0 0 6px}p{margin:0 0 16px;color:#a9b1bd}
+label{display:block;margin-bottom:6px}input{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #3a4350;border-radius:6px;background:#171b21;color:inherit}
+button{margin-top:10px;width:100%;font:inherit;font-weight:600;padding:11px;border:0;border-radius:6px;background:#3d7bd9;color:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h">Opening…</h1>
+<p id="m"></p>
+<form id="f" hidden><label for="k">Full link</label><input id="k" type="password" autocomplete="off"><button>Open</button></form>
+</main>
+<script>
+(async function () {
+  const $ = i => document.getElementById(i), SLOT = 'gehrai.link';
+  const saved = () => { try { return localStorage.getItem(SLOT) || ''; } catch (e) { return ''; } };
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const say = (h, m, form) => { $('h').textContent = h; $('m').textContent = m; $('f').hidden = !form; };
+  let data = null;
+  async function open(k) {
+    if (!/^[\w-]{43}$/.test(k)) return say('This page is locked', 'Only its owner can open it, with the full private link.', true);
+    say('Opening…', '', false);
+    try { if (!data) { const r = await fetch('data.bin', { cache: 'no-cache' }); if (!r.ok) throw 0; data = await r.arrayBuffer(); } }
+    catch (e) { return say('Could not load', 'Check the internet connection, then reload the page.', false); }
+    let html;
+    try {
+      const key = await crypto.subtle.importKey('raw', bytes(k), 'AES-GCM', false, ['decrypt']);
+      html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12)));
+    } catch (e) { return say('This link does not open the page', 'Paste the full private link again.', true); }
+    try { localStorage.setItem(SLOT, k); } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+    document.open(); document.write(html); document.close();
+  }
+  $('f').addEventListener('submit', e => { e.preventDefault(); open($('k').value.trim().split('#').pop()); });
+  addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
+  await open(location.hash.slice(1) || saved());
+})();
+</script>
+</body>
+</html>
