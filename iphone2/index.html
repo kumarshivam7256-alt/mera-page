@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Gehrai Chart">
+<meta name="theme-color" content="#101318">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>Gehrai</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101318;color:#e6e9ee;font:17px/1.5 -apple-system,system-ui,sans-serif}
+main{width:min(360px,86vw)}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 16px;color:#a9b1bd}[hidden]{display:none!important}
+ol{margin:0 0 20px;padding-left:22px}li{margin-bottom:10px}
+label{display:block;margin-bottom:6px}input{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:1px solid #3a4350;border-radius:8px;background:#171b21;color:inherit}
+button{margin-top:10px;width:100%;font:inherit;font-weight:600;padding:13px;border:0;border-radius:8px;background:#3d7bd9;color:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h">Opening…</h1>
+<p id="m"></p>
+<div id="add" hidden>
+<ol><li>Safari mein <b>Share</b> button dabao (chaukor aur upar teer).</li><li><b>Add to Home Screen</b> chuno, phir <b>Add</b> dabao.</li><li>Home screen se <b>Gehrai Chart</b> kholo.</li></ol>
+<button id="go" type="button">Abhi yahin kholo</button>
+</div>
+<form id="f" hidden><label for="k">Full link</label><input id="k" type="password" autocomplete="off"><button>Open</button></form>
+</main>
+<script>
+(async function () {
+  const $ = i => document.getElementById(i), SLOT = 'gehrai.phone2', HOLD = 'gehrai-phone2', at = p => new URL(p, location.href.split(/[?#]/)[0]).href;
+  const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', png: 'image/png', css: 'text/css', svg: 'image/svg+xml' };
+  const say = (h, m, show) => { $('h').textContent = h; $('m').textContent = m; $('f').hidden = show !== 'form'; $('add').hidden = show !== 'add'; };
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const get = (u, ms) => { const a = new AbortController(), t = setTimeout(() => a.abort(), ms); return fetch(u, { cache: 'no-store', signal: a.signal }).then(async r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); }).finally(() => clearTimeout(t)); };
+  const inflate = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+  /* reads the plain zip that the phone update is */
+  async function unzip(buf) {
+    const d = new DataView(buf), out = []; let e = buf.byteLength - 22;
+    while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw Error('bad file');
+    for (let i = 0, n = d.getUint16(e + 10, true), p = d.getUint32(e + 16, true); i < n; i++) {
+      const how = d.getUint16(p + 10, true), size = d.getUint32(p + 20, true), nl = d.getUint16(p + 28, true), o = d.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(new Uint8Array(buf, p + 46, nl)), from = o + 30 + d.getUint16(o + 26, true) + d.getUint16(o + 28, true), raw = buf.slice(from, from + size);
+      if (!/^[a-z0-9][a-z0-9.-]{0,60}$/.test(name)) throw Error('bad name');
+      out.push([name, how ? await inflate(raw) : raw]);
+      p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+    }
+    return out;
+  }
+  async function refresh(key, c) {
+    const h = await c.match(at('have')), have = h ? (await h.json()).v : 0;
+    let v;
+    try { v = JSON.parse(new TextDecoder().decode(await get(at('../phone2/version.json?t=' + Date.now()), have ? 5000 : 20000))).v; } catch (e) { if (have) return; throw e; }
+    if (v <= have) return;
+    let plain;
+    try {
+      const d = await get(at('../phone2/pages-' + v + '.bin'), 60000), k = await crypto.subtle.importKey('raw', bytes(key), 'AES-GCM', false, ['decrypt']);
+      plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12), additionalData: new TextEncoder().encode('gehrai-phone2-' + v) }, k, d.slice(12));
+    } catch (e) { if (have) return; throw e; }
+    const files = await unzip(plain);
+    if (!files.some(f => f[0] === 'index.html')) throw Error('no page');
+    for (const [n, b] of files) await c.put(at('app/' + n), new Response(b, { headers: { 'content-type': TYPE[n.split('.').pop()] || 'application/octet-stream' } }));
+    await c.put(at('have'), new Response(JSON.stringify({ v })));
+  }
+  async function start(k) {
+    if (!/^[\w-]{43}$/.test(k)) return say('This page is locked', 'Only its owner can open it, with the full private link.', 'form');
+    say('Opening…', '', '');
+    if (!('serviceWorker' in navigator) || !window.DecompressionStream || !window.caches) return say('Please update this phone', 'Gehrai needs iOS 16.4 or newer, and Safari without Private mode.', '');
+    try {
+      const c = await caches.open(HOLD);
+      await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      await refresh(k, c);
+      await c.delete(at('pending'));
+    } catch (e) {
+      if (e && e.name === 'OperationError') return say('This link does not open the page', 'Paste the full private link again.', 'form');
+      return say('Could not load', 'Check the internet connection, then open Gehrai again.', '');
+    }
+    try { localStorage.setItem(SLOT, k); } catch (e) {}
+    /* never bounce forever between this page and the app */
+    const open = () => {
+      const now = Date.now(), t = JSON.parse(sessionStorage.getItem(SLOT) || '[]').filter(x => now - x < 30000);
+      if (t.length > 2) return say('Could not open', 'Close Gehrai fully, then open it again.', '');
+      sessionStorage.setItem(SLOT, JSON.stringify(t.concat(now)));
+      location.replace(at('app/index.html'));
+    };
+    if (home || back) return open();
+    /* the address keeps the key here on purpose: the home screen icon is made from this address */
+    if (location.hash.slice(1) !== k) history.replaceState(null, '', '#' + k);
+    say('Gehrai Chart ko iPhone par lagao', 'Sirf ek baar karna hai. Naye version iske baad khud aate hain.', 'add');
+    $('go').onclick = open;
+  }
+  let saved = ''; try { saved = localStorage.getItem(SLOT) || ''; } catch (e) {}
+  /* came back from the app to take an update: go straight in again */
+  const back = !location.hash && !!saved;
+  $('f').addEventListener('submit', e => { e.preventDefault(); start($('k').value.trim().split('#').pop()); });
+  addEventListener('hashchange', () => location.reload());
+  await start(location.hash.slice(1) || saved);
+})();
+</script>
+</body>
+</html>
